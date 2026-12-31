@@ -7,10 +7,10 @@ for personal use, later incorporating ideas from [steipete/remindctl](https://gi
 
 ## Features
 
-- Natural language date parsing ("tomorrow 9am", "next monday", "in 2 days") with ISO 8601 and explicit format fallback
-- Recurrence support (daily, weekly, biweekly, monthly, yearly, weekdays, weekends, every-3-months, every-6-months)
+- Natural language dates ("tomorrow 9am", "next monday", "in 2 days"), ISO 8601, `YYYY-MM-DD`, `MM/DD/YYYY`, `DD-MM-YYYY` and `DD-MM-YY`
+- Recurrence support (daily, weekly, biweekly, monthly, yearly, weekdays, weekends, every-3-months, every-6-months, or phrases like "every 2 weeks on sunday")
 - Smart filters: today, tomorrow, week, overdue, upcoming, completed
-- Reminder lookup by index, title, external ID, or ID prefix (with ambiguity detection)
+- Reminder lookup by index, title, external ID, or ID prefix (more than one match is an error), or by exact ID with `--id`
 - Multiple output formats: plain, table, JSON, TSV, quiet
 - Table format with dynamic columns (IDX, LIST, STATUS, CREATED, DONE, DUE, PRI, TITLE) and terminal-width-aware truncation
 - Smart output: title truncation disabled when piped to other commands
@@ -61,6 +61,10 @@ rems add MyList Buy milk --due-date tomorrow --priority high
 
 # Add with recurrence
 rems add MyList "Take vitamins" --due-date "tomorrow 9am" --repeat daily
+rems add MyList "Water plants" --due-date "next sunday" --repeat "every 2 weeks on sunday"
+
+# Add to the default list and print the new reminder, including its externalId
+rems add --default-list "Buy milk" --format json
 
 # Add with notes
 rems add MyList "Call dentist" --notes "Ask about insurance"
@@ -79,6 +83,9 @@ rems edit MyList 0 --due-date "next monday" --priority medium
 
 # Clear due date from a reminder
 rems edit MyList 0 --clear-due-date
+
+# Stop a reminder repeating, keeping its due date
+rems edit MyList 0 --clear-repeat
 
 # Delete a reminder (prompts for confirmation)
 rems delete MyList 0
@@ -119,6 +126,30 @@ rems show --format tsv
 # Quiet mode (counts only)
 rems show --format quiet
 ```
+
+## Scripting
+
+`edit`, `delete`, `complete` and `uncomplete` take `--id` with the full `externalId`
+from the JSON output, without a list name. It never falls back to a prefix or title:
+
+```console
+rems edit --id "$id" --due-date 2030-01-31 --notes "Updated"
+rems complete --id "$id"
+rems delete --id "$id" --force
+```
+
+- With `edit --id`, any other plain arguments become the new title.
+- JSON has the due date in local time as `dueDay` (`YYYY-MM-DD`), `dueTime` (`HH:MM` or null) and `allDay`.
+- Errors go to stderr with a non-zero exit code. So does a delete that is cancelled, or that needs confirmation without a terminal (use `--force`).
+- `--repeat` takes every N days, weeks, months or years. Only weekly rules can name weekdays. Other phrases are rejected.
+- Numeric dates in any other form (`2030 - 02 - 20`, `01.02.2030`), impossible ones (`2030-02-30`) and text around a date are rejected. Dates in words are not checked: `Feb 30 2030` becomes March 2.
+- An index counts every reminder on the list, completed ones too, so it means the same reminder in every command and `show` can skip numbers. Adding or deleting reminders can shift it, so scripts should use `--id`.
+- An exact title wins over a partial one, completed reminders included. If it is already in the requested state, `complete` and `uncomplete` say so and exit 0, as with `--id`. `edit`, `delete` and `move` fail unless `--include-completed` is given.
+- An ID prefix shared by completed and open reminders is an error.
+- A list name matches exactly first, then ignoring case. More than one match is an error, so lists with the same name can't be picked by name: use `--id`, or rename one in Reminders.app.
+- A new due date moves the alert at the due time and keeps other alerts. Making it all-day drops alerts relative to the due time, and `--clear-due-date` drops all but location alerts and the repeat rule. Both warn on stderr, with `--dry-run` too.
+- `--repeat` needs a due date.
+- Untested: what `complete` does to a repeating reminder, whether it moves to the next date or is closed.
 
 ## Credits
 
