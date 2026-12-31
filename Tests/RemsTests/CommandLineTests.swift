@@ -4,6 +4,12 @@ import Testing
 
 /// These only parse. Running a parsed command would reach the real store.
 struct CommandLineTests {
+    @Test func printsVersion() throws {
+        let error = try #require(throws: (any Error).self) { try CLI.parseAsRoot(["--version"]) }
+        #expect(CLI.exitCode(for: error) == .success)
+        #expect(CLI.fullMessage(for: error) == "0.1.0")
+    }
+
     @Test(arguments: [
         ["edit", "--id", "A", "New", "title"],
         ["edit", "--id", "A", "--notes", "Text"],
