@@ -13,6 +13,8 @@ struct CommandLineTests {
         ["delete", "Home", "0"],
         ["complete", "--id", "A", "--id", "B"],
         ["complete", "Home", "0", "1"],
+        ["complete", "--id", "A", "--occurrence", "2030-01-02"],
+        ["delete", "--id", "A", "--series"],
         ["uncomplete", "--id", "A"],
         ["edit", "Home", "0", "--notes", ""],
         ["move", "Home", "0", "Other", "--create"],
@@ -39,6 +41,9 @@ struct CommandLineTests {
         ["delete", "--id", "A", "--id", "B"],
         ["delete", "--id", "A", "Home", "0"],
         ["complete", "Home"],
+        ["complete", "--id", "A", "--occurrence", "2030-1-2"],
+        ["complete", "--id", "A", "--occurrence", "tomorrow"],
+        ["complete", "--id", "A", "--occurrence", "2030-02-30"],
         ["complete", "--id", "A", "Home"],
         ["add", "Home"],
         ["add", "--default-list"],
@@ -62,7 +67,7 @@ struct CommandLineTests {
     }
 
     @Test(arguments: [
-        RemsError.accessDenied, .writeOnlyAccess, .fetchFailed, .noLists, .cancelled, .confirmationUnavailable,
+        RemsError.accessDenied, .writeOnlyAccess, .fetchFailed, .timedOut, .noLists, .cancelled, .confirmationUnavailable,
         .reminderNotFound("A"), .ambiguousIdentifier("A", matches: []), .operationFailed("x"),
     ])
     func operationErrorsExitNonZero(_ error: RemsError) {

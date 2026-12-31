@@ -1,7 +1,15 @@
 import ArgumentParser
 import Foundation
 
-private let calendar = Calendar.current
+extension Calendar {
+    /// EventKit only takes Gregorian components, whatever calendar the user has set.
+    static func forEventKit(_ current: Calendar = .current) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = current.timeZone
+        return calendar
+    }
+}
+
 private let allComponents: Set<Calendar.Component> = [
     .era, .year, .yearForWeekOfYear, .quarter, .month,
     .weekOfYear, .weekOfMonth, .weekday, .weekdayOrdinal, .day,
@@ -27,7 +35,7 @@ private func firstMatch(_ pattern: String, in string: String) -> [String?]? {
 
 /// yyyy-MM-dd, MM/dd/yyyy, dd-MM-yyyy or dd-MM-yy, each optionally with a time,
 /// which may be 24-hour or am/pm and may end with an ISO 8601 zone.
-private func parseExplicitFormat(_ string: String) -> DateComponents? {
+private func parseExplicitFormat(_ string: String, calendar: Calendar) -> DateComponents? {
     let datePatterns: [(pattern: String, year: Int, month: Int, day: Int)] = [
         (#"([1-9][0-9]{3})-([0-9]{1,2})-([0-9]{1,2})"#, 1, 2, 3),
         (#"([0-9]{1,2})/([0-9]{1,2})/([1-9][0-9]{3})"#, 3, 1, 2),
@@ -39,8 +47,7 @@ private func parseExplicitFormat(_ string: String) -> DateComponents? {
         guard let groups = firstMatch("^\(format.pattern)\(time)$", in: string) else { continue }
         func number(_ group: Int) -> Int? { groups[group].flatMap { Int($0) } }
 
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
+        var inputCalendar = calendar
         var parts = DateComponents(year: number(format.year), month: number(format.month), day: number(format.day))
         if let year = parts.year, year < 100 { parts.year = 2000 + year }
 
@@ -58,11 +65,11 @@ private func parseExplicitFormat(_ string: String) -> DateComponents? {
         }
         if let zone = groups[8] {
             guard let timeZone = parseZone(zone) else { return nil }
-            gregorian.timeZone = timeZone
+            inputCalendar.timeZone = timeZone
         }
 
         // Calendar rolls impossible dates over, such as February 30 into March.
-        guard parts.isValidDate(in: gregorian), let date = gregorian.date(from: parts) else { return nil }
+        guard parts.isValidDate(in: inputCalendar), let date = inputCalendar.date(from: parts) else { return nil }
         return calendar.dateComponents(
             hasTime ? calendarComponents() : calendarComponents(except: timeComponents), from: date)
     }
@@ -84,13 +91,14 @@ private func containsNumericDate(_ string: String) -> Bool {
     return firstMatch(#"\d(?!\#(allowed))[^\p{L}\d]+\d|\d{3}:|\d{5}"#, in: string) != nil
 }
 
-private func components(from argument: String) -> DateComponents? {
+func components(from argument: String, current: Calendar = .current) -> DateComponents? {
+    let calendar = Calendar.forEventKit(current)
     var string = argument.trimmingCharacters(in: .whitespacesAndNewlines)
     // The detector leaves a leading "on" out of its match.
     if let rest = firstMatch(#"^on\s+(.+)$"#, in: string)?[1] {
         string = rest
     }
-    if let explicit = parseExplicitFormat(string) {
+    if let explicit = parseExplicitFormat(string, calendar: calendar) {
         return explicit
     }
     guard !containsNumericDate(string) else { return nil }

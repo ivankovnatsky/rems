@@ -11,6 +11,7 @@ public enum RemsError: LocalizedError, Equatable {
     case invalidIdentifier(String)
     case invalidDate(String)
     case fetchFailed
+    case timedOut
     case noLists
     case cancelled
     case confirmationUnavailable
@@ -40,6 +41,8 @@ public enum RemsError: LocalizedError, Equatable {
             return "Invalid date: \"\(input)\"."
         case .fetchFailed:
             return "Failed to read reminders."
+        case .timedOut:
+            return "Reminders did not answer in time."
         case .noLists:
             return "No writable reminder lists found."
         case .cancelled:

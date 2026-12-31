@@ -198,7 +198,7 @@ extension EKReminder: @retroactive Encodable {
 
         // Core fields
         try container.encode(self.title, forKey: .title)
-        try container.encode(self.calendar.title, forKey: .list)
+        try container.encode(self.calendar?.title, forKey: .list)
         try container.encode(self.isCompleted, forKey: .isCompleted)
         try container.encode(self.priority, forKey: .priority)
         try container.encodeIfPresent(self.notes, forKey: .notes)

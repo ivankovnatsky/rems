@@ -14,6 +14,8 @@ extension EKReminder {
     var mappedPriority: EKReminderPriority {
         UInt(exactly: self.priority).flatMap(EKReminderPriority.init) ?? EKReminderPriority.none
     }
+
+    var isRepeating: Bool { self.recurrenceRules?.isEmpty == false }
 }
 
 private func format(_ reminder: EKReminder, at index: Int?, listName: String? = nil) -> String {
@@ -27,7 +29,7 @@ private func format(_ reminder: EKReminder, at index: Int?, listName: String? = 
 
 private func formatTSV(_ reminder: EKReminder, at index: Int?, listName: String? = nil) -> String {
     let id = reminder.calendarItemExternalIdentifier ?? ""
-    let list = listName ?? reminder.calendar.title
+    let list = listName ?? reminder.calendar?.title ?? ""
     let completed = reminder.isCompleted ? "1" : "0"
     let priority = Priority(reminder.mappedPriority)?.rawValue ?? "none"
     let dueDate = formattedDueDate(from: reminder) ?? ""
@@ -76,15 +78,18 @@ public final class Reminders {
     private let store: ReminderStore
     private let confirm: (String) throws -> Bool
     private let warn: (String) -> Void
+    private let output: (String) -> Void
 
     init(
         store: ReminderStore = Store,
         confirm: @escaping (String) throws -> Bool = { try Console.confirm($0) },
-        warn: @escaping (String) -> Void = Console.printError
+        warn: @escaping (String) -> Void = Console.printError,
+        output: @escaping (String) -> Void = { print($0) }
     ) {
         self.store = store
         self.confirm = confirm
         self.warn = warn
+        self.output = output
     }
 
     public static func ensureAccess() throws {
@@ -153,9 +158,9 @@ public final class Reminders {
             filtered = filter.apply(to: filtered)
         }
 
-        var matchingReminders = [(EKReminder, Int?, String)]()
+        var matchingReminders = [(EKReminder, Int?, String?)]()
         for reminder in filtered {
-            let listName = reminder.calendar.title
+            let listName = reminder.calendar?.title
             guard let dueDate = dueDate?.date else {
                 matchingReminders.append((reminder, nil, listName))
                 continue
@@ -342,6 +347,9 @@ public final class Reminders {
     func purgeLists(force: Bool = false, dryRun: Bool = false) throws {
         let calendars = try self.getCalendars()
         let reminders = try self.fetch(on: calendars, displayOptions: .all)
+        guard reminders.allSatisfy({ $0.calendar != nil }) else {
+            throw RemsError.operationFailed("A reminder has no list, so it is unclear which lists are empty.")
+        }
         let remindersByCalendar = Dictionary(grouping: reminders) { $0.calendar.calendarIdentifier }
         let defaultCalID = store.defaultList?.calendarIdentifier
         let emptyCalendars = calendars.filter {
@@ -391,6 +399,13 @@ public final class Reminders {
 
     func edit(_ target: ReminderTarget, changes: ReminderChanges, displayOptions: DisplayOptions = .incomplete, dryRun: Bool = false) throws {
         let reminder = try self.findOne(target, displayOptions: displayOptions)
+        // Setting a completion date completes the reminder.
+        if changes.completionDate != nil && reminder.isRepeating && !reminder.isCompleted
+            && target.selectors[0].matchesID(of: reminder) {
+            throw RemsError.operationFailed(
+                "'\(reminder.title ?? "<untitled>")' repeats, so a completion date would complete the current occurrence. "
+                    + "Use: rems complete --id \(reminder.matchID) --occurrence YYYY-MM-DD --completion-date DATE")
+        }
         try changes.validate(for: reminder)
         let warnings = changes.warnings(for: reminder)
 
@@ -432,11 +447,15 @@ public final class Reminders {
         print("Moved '\(reminder.title ?? "<untitled>")' from '\(sourceName)' to '\(targetCalendar.title)'")
     }
 
-    func setComplete(_ complete: Bool, target: ReminderTarget, completionDate: Date? = nil, dryRun: Bool = false) throws {
+    /// `occurrence` is the due day (YYYY-MM-DD) that the selected reminders must have.
+    func setComplete(
+        _ complete: Bool, target: ReminderTarget, occurrence: String? = nil,
+        completionDate: Date? = nil, dryRun: Bool = false) throws
+    {
         let allReminders = try self.fetch(on: self.calendars(for: target), displayOptions: .all)
         // Taken before any change, so a batch doesn't depend on its own effects.
         let candidates = Set(allReminders.filter { $0.isCompleted != complete }.map { $0.calendarItemIdentifier })
-        let action = complete ? "Completed" : "Uncompleted"
+        let verb = complete ? "complete" : "uncomplete"
         var hadError = false
         var handled = Set<String>()
 
@@ -449,24 +468,30 @@ public final class Reminders {
                 guard handled.insert(reminder.calendarItemIdentifier).inserted else { continue }
 
                 guard candidates.contains(reminder.calendarItemIdentifier) else {
-                    let state = complete ? "completed" : "uncompleted"
-                    print("Reminder '\(reminder.title ?? selector.text)' is already \(state)")
+                    self.output("Reminder '\(reminder.title ?? selector.text)' is already \(verb)d")
                     continue
+                }
+
+                let isRepeating = complete && reminder.isRepeating
+                if occurrence != nil || (isRepeating && selector.matchesID(of: reminder)) {
+                    try self.checkOccurrence(occurrence, of: reminder)
                 }
 
                 if dryRun {
-                    print("Would \(action.lowercased()) '\(reminder.title ?? "<untitled>")'")
+                    self.output("Would \(verb) '\(reminder.title ?? "<untitled>")'")
                     continue
                 }
 
+                let mayEnd = reminder.recurrenceRules?.contains { $0.recurrenceEnd != nil } == true
                 reminder.isCompleted = complete
                 if let completionDate = completionDate {
                     reminder.completionDate = completionDate
                 }
                 try self.perform("save reminder") { try store.save(reminder) }
-                print("\(action) '\(reminder.title ?? "<untitled>")'")
+                let moved = isRepeating ? ", the series moved to its next date\(mayEnd ? " if it has one left" : "")" : ""
+                self.output("\(verb.capitalized)d '\(reminder.title ?? "<untitled>")'\(moved)")
             } catch let error {
-                Console.printError("Error: \(error.localizedDescription)")
+                self.warn("Error: \(error.localizedDescription)")
                 hadError = true
             }
         }
@@ -476,9 +501,32 @@ public final class Reminders {
         }
     }
 
-    func delete(_ target: ReminderTarget, displayOptions: DisplayOptions = .incomplete, dryRun: Bool = false, force: Bool = false) throws {
+    /// The ID stays with the open series, so a retry without this check completes the next occurrence.
+    private func checkOccurrence(_ occurrence: String?, of reminder: EKReminder) throws {
+        let title = reminder.title ?? "<untitled>"
+        let dueDay = LocalDue(reminder.dueDateComponents)?.day
+        guard let occurrence = occurrence else {
+            throw RemsError.operationFailed(
+                "'\(title)' repeats and is now due on \(dueDay ?? "no date"). "
+                    + "Use --occurrence YYYY-MM-DD with the due day to complete.")
+        }
+        guard occurrence == dueDay else {
+            throw RemsError.operationFailed(
+                "'\(title)' is now due on \(dueDay ?? "no date"), not \(occurrence), so it was not completed.")
+        }
+    }
+
+    func delete(
+        _ target: ReminderTarget, displayOptions: DisplayOptions = .incomplete, series: Bool = false,
+        dryRun: Bool = false, force: Bool = false) throws
+    {
         let reminder = try self.findOne(target, displayOptions: displayOptions)
         let title = reminder.title ?? "<untitled>"
+
+        if target.selectors[0].matchesID(of: reminder) && reminder.isRepeating && !reminder.isCompleted && !series {
+            throw RemsError.operationFailed(
+                "'\(title)' repeats, so this would delete the whole series. Use --series to do that.")
+        }
 
         if dryRun {
             print("Would delete '\(title)'")
@@ -554,7 +602,7 @@ public final class Reminders {
     // MARK: - Private functions
 
     private func fetch(on calendars: [EKCalendar], displayOptions: DisplayOptions) throws -> [EKReminder] {
-        guard let reminders = store.fetchReminders(in: calendars) else {
+        guard let reminders = try store.fetchReminders(in: calendars) else {
             throw RemsError.fetchFailed
         }
         return reminders.filter { self.shouldDisplay(reminder: $0, displayOptions: displayOptions) }

@@ -40,11 +40,11 @@ struct ReminderChanges {
         }
         if clearDueDate {
             removedAlarms(from: reminder).forEach(reminder.removeAlarm)
-            reminder.dueDateComponents = nil
+            setDueDate(nil, of: reminder)
             removeRecurrence(from: reminder)
         } else if let dueDate = dueDate, !isSameDue(dueDate, reminder.dueDateComponents) {
             removedAlarms(from: reminder).forEach(reminder.removeAlarm)
-            reminder.dueDateComponents = dueDate
+            setDueDate(dueDate, of: reminder)
             if let date = dueDate.date, dueDate.hour != nil,
                !(reminder.alarms ?? []).contains(where: { fires($0, at: date) }) {
                 reminder.addAlarm(EKAlarm(absoluteDate: date))
@@ -62,6 +62,42 @@ struct ReminderChanges {
         if let completionDate = completionDate {
             reminder.completionDate = completionDate
         }
+    }
+
+    /// EventKit keeps one time zone for both dates and copies the due date to an empty start.
+    /// Changing one date in place can drop that zone or shift the other date, so both are set again.
+    private func setDueDate(_ dueDate: DateComponents?, of reminder: EKReminder) {
+        var keptStart = startMatchesDue(of: reminder) ? nil : reminder.startDateComponents
+        if let start = date(of: keptStart), let due = date(of: dueDate), start > due {
+            keptStart = nil
+        }
+        reminder.dueDateComponents = nil
+        reminder.startDateComponents = nil
+        reminder.dueDateComponents = dueDate
+        if let start = keptStart {
+            reminder.startDateComponents = self.start(start, besideDue: dueDate)
+        }
+    }
+
+    /// The same start in the due date's time zone. An all-day start would make a timed due date all-day.
+    private func start(_ start: DateComponents, besideDue due: DateComponents?) -> DateComponents {
+        var calendar = Calendar.forEventKit()
+        calendar.timeZone = due?.timeZone ?? calendar.timeZone
+        if start.hour != nil {
+            guard let date = date(of: start) else { return start }
+            return calendar.dateComponents(
+                [.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: date)
+        }
+        guard due?.hour != nil else { return start }
+        return DateComponents(
+            calendar: calendar, timeZone: calendar.timeZone,
+            year: start.year, month: start.month, day: start.day, hour: 0, minute: 0)
+    }
+
+    private func startMatchesDue(of reminder: EKReminder) -> Bool {
+        guard let start = reminder.startDateComponents, let due = reminder.dueDateComponents else { return false }
+        if (start.hour == nil) != (due.hour == nil) { return LocalDue(start)?.day == LocalDue(due)?.day }
+        return isSameDue(start, due)
     }
 
     private func removedAlarms(from reminder: EKReminder) -> [EKAlarm] {
@@ -88,7 +124,7 @@ struct ReminderChanges {
     }
 
     private func date(of components: DateComponents?) -> Date? {
-        components.flatMap { $0.date ?? Calendar.current.date(from: $0) }
+        components.flatMap { $0.date ?? Calendar.forEventKit().date(from: $0) }
     }
 
     private func isSameDue(_ new: DateComponents, _ old: DateComponents?) -> Bool {

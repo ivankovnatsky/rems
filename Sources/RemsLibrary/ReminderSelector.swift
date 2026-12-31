@@ -28,6 +28,18 @@ enum ReminderSelector: Equatable {
         }
     }
 
+    /// Whether the text is the full ID of this reminder or a prefix of it. A number is always an index.
+    func matchesID<R: ReminderIdentity>(of reminder: R) -> Bool {
+        switch self {
+        case .id(let id):
+            return reminder.matchID == id
+        case .lookup(let text):
+            guard Int(text) == nil else { return false }
+            return reminder.matchID == text
+                || text.count >= 4 && reminder.matchID.lowercased().hasPrefix(text.lowercased())
+        }
+    }
+
     /// Indexes count every reminder. An index, ID or title that names a non-candidate returns it
     /// instead of a looser match, so the caller must check the state of the result.
     func resolve<R: ReminderIdentity>(
@@ -50,16 +62,12 @@ enum ReminderSelector: Equatable {
             let exactID = reminders.filter { $0.matchID == text }
             if !exactID.isEmpty { return try single(exactID) }
 
-            let prefix = text.lowercased()
-            func hasPrefix(_ reminder: R) -> Bool {
-                text.count >= 4 && reminder.matchID.lowercased().hasPrefix(prefix)
-            }
-            let exact = preferCandidates(reminders.filter { $0.matchTitle == text && !hasPrefix($0) })
-                + reminders.filter(hasPrefix)
+            let exact = preferCandidates(reminders.filter { $0.matchTitle == text && !matchesID(of: $0) })
+                + reminders.filter { matchesID(of: $0) }
             if !exact.isEmpty { return try single(exact) }
 
             let partial = reminders.filter { $0.matchTitle.localizedCaseInsensitiveContains(text) }
-            let sameTitle = partial.filter { $0.matchTitle.lowercased() == prefix }
+            let sameTitle = partial.filter { $0.matchTitle.lowercased() == text.lowercased() }
             if !sameTitle.isEmpty && !sameTitle.contains(where: isCandidate) {
                 return try single(sameTitle + partial.filter(isCandidate))
             }

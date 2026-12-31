@@ -1,5 +1,6 @@
 import ArgumentParser
 import EventKit
+import Foundation
 @testable import RemsLibrary
 import Testing
 
@@ -17,7 +18,9 @@ private final class FakeStore: ReminderStore {
     func lists() -> [EKCalendar] { calendars }
     func fetchReminders(in lists: [EKCalendar]) -> [EKReminder]? {
         fetchFails ? nil : reminders.filter { reminder in
-            lists.contains { $0.calendarIdentifier == reminder.calendar.calendarIdentifier }
+            // EventKit can return reminders without a list.
+            guard let list = reminder.calendar else { return true }
+            return lists.contains { $0.calendarIdentifier == list.calendarIdentifier }
         }
     }
     func save(_ reminder: EKReminder) throws { saved.append(reminder) }
@@ -298,6 +301,100 @@ struct RemindersTests {
         #expect(first.alarms?.count == 1)
     }
 
+    private let earlier = DateComponents(calendar: .current, timeZone: .current, year: 2029, month: 12, day: 30)
+
+    private func day(_ components: DateComponents?) -> String? { LocalDue(components)?.day }
+    private func time(_ components: DateComponents?) -> String? { LocalDue(components)?.time }
+
+    @Test(arguments: [true, false], [true, false])
+    func startFollowsTheDueDate(fromTimed: Bool, toTimed: Bool) {
+        var old = fromTimed ? timed : dateOnly
+        var new = toTimed ? laterTimed : DateComponents(calendar: .current, year: 2030, month: 1, day: 5)
+        old.timeZone = .current
+        new.timeZone = .current
+        first.dueDateComponents = old
+        first.startDateComponents = old
+        ReminderChanges(recurrence: Recurrence(.daily)).apply(to: first)
+
+        ReminderChanges(dueDate: new).apply(to: first)
+        for dates in [first.startDateComponents, first.dueDateComponents] {
+            #expect(day(dates) == "2030-01-05")
+            #expect(time(dates) == (toTimed ? "10:00" : nil))
+            if toTimed { #expect(dates?.timeZone == .current) }
+        }
+        #expect(first.recurrenceRules?.count == 1)
+        #expect((first.alarms ?? []).count == (toTimed ? 1 : 0))
+    }
+
+    @Test func dueTimeSurvivesAllDayAndBack() {
+        var due = laterTimed
+        due.timeZone = .current
+        ReminderChanges(dueDate: due).apply(to: first)
+        ReminderChanges(dueDate: dateOnly).apply(to: first)
+        ReminderChanges(dueDate: due).apply(to: first)
+        for dates in [first.startDateComponents, first.dueDateComponents] {
+            #expect(day(dates) == "2030-01-05" && time(dates) == "10:00")
+            #expect(dates?.timeZone == .current)
+        }
+    }
+
+    @Test func earlierStartIsKept() {
+        first.dueDateComponents = dateOnly
+        first.startDateComponents = earlier
+        var due = laterTimed
+        due.timeZone = .current
+        ReminderChanges(dueDate: due).apply(to: first)
+        #expect(day(first.startDateComponents) == "2029-12-30")
+        #expect(time(first.dueDateComponents) == "10:00")
+        #expect(first.dueDateComponents?.timeZone == .current)
+
+        ReminderChanges(clearDueDate: true).apply(to: first)
+        #expect(first.dueDateComponents == nil)
+        #expect(day(first.startDateComponents) == "2029-12-30")
+    }
+
+    @Test(arguments: [true, false], [[true, true, true], [false, false, false], [true, false, true], [false, true, false]])
+    func keptStartSurvivesRepeatedEdits(startTimed: Bool, dueTimed: [Bool]) {
+        for oldTimed in [true, false] {
+            let reminder = EKReminder(eventStore: store.eventStore)
+            var start = earlier
+            if startTimed { (start.hour, start.minute) = (9, 0) }
+            var old = oldTimed ? timed : dateOnly
+            old.timeZone = .current
+            reminder.startDateComponents = start
+            reminder.dueDateComponents = old
+
+            for (index, isTimed) in dueTimed.enumerated() {
+                var due = DateComponents(calendar: .current, timeZone: .current, year: 2030, month: 1, day: 10 + index)
+                if isTimed { (due.hour, due.minute) = (10, 0) }
+                ReminderChanges(dueDate: due).apply(to: reminder)
+                #expect(day(reminder.startDateComponents) == "2029-12-30")
+                #expect((time(reminder.startDateComponents) ?? "00:00") == (startTimed ? "09:00" : "00:00"))
+                #expect(day(reminder.dueDateComponents) == "2030-01-\(10 + index)")
+                #expect(time(reminder.dueDateComponents) == (isTimed ? "10:00" : nil))
+                if isTimed { #expect(reminder.dueDateComponents?.timeZone == .current) }
+            }
+            ReminderChanges(clearDueDate: true).apply(to: reminder)
+            #expect(day(reminder.startDateComponents) == "2029-12-30")
+            #expect((time(reminder.startDateComponents) ?? "00:00") == (startTimed ? "09:00" : "00:00"))
+        }
+    }
+
+    @Test func startAfterTheNewDueDateIsMoved() {
+        first.dueDateComponents = laterTimed
+        first.startDateComponents = timed
+        ReminderChanges(dueDate: earlier).apply(to: first)
+        #expect(day(first.startDateComponents) == "2029-12-30")
+        #expect(time(first.startDateComponents) == nil)
+    }
+
+    @Test func clearingTheDueDateClearsAnEqualStart() {
+        first.dueDateComponents = timed
+        #expect(first.startDateComponents != nil)
+        ReminderChanges(clearDueDate: true).apply(to: first)
+        #expect(first.startDateComponents == nil && first.dueDateComponents == nil)
+    }
+
     @Test func sameDueDateChangesNothing() {
         first.dueDateComponents = timed
         ReminderChanges(dueDate: timed).apply(to: first)
@@ -337,6 +434,136 @@ struct RemindersTests {
         try reminders().edit(
             byID(first), changes: ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)), dryRun: dryRun)
         #expect(store.saved.count == (dryRun ? 0 : 1))
+    }
+
+    private func complete(
+        _ target: ReminderTarget, occurrence: String? = nil, complete: Bool = true, dryRun: Bool = false
+    ) -> (output: [String], errors: [String]) {
+        var output: [String] = []
+        var errors: [String] = []
+        let reminders = Reminders(store: store, warn: { errors.append($0) }, output: { output.append($0) })
+        do {
+            try reminders.setComplete(complete, target: target, occurrence: occurrence, dryRun: dryRun)
+            #expect(errors.isEmpty)
+        } catch {
+            #expect(error as? ExitCode == .failure && !errors.isEmpty)
+        }
+        return (output, errors)
+    }
+
+    @Test(arguments: [nil, "2030-01-02"], [true, false])
+    func repeatingIDNeedsTheCurrentOccurrence(wrong: String?, dryRun: Bool) throws {
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        let refused = try complete(byID(first), occurrence: wrong, dryRun: dryRun)
+        #expect(refused.errors.count == 1 && refused.errors[0].contains("now due on 2030-01-03"))
+        #expect(refused.output.isEmpty && !first.isCompleted && store.saved.isEmpty)
+
+        let done = try complete(byID(first), occurrence: "2030-01-03", dryRun: dryRun)
+        #expect(done.output.count == 1 && done.output[0].contains("the series moved") == !dryRun)
+        #expect(store.saved.count == (dryRun ? 0 : 1))
+    }
+
+    @Test func retriedOccurrenceIsRefusedOnceTheSeriesMoved() throws {
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        _ = try complete(byID(first), occurrence: "2030-01-03")
+        first.isCompleted = false
+        first.dueDateComponents = laterTimed
+        let retry = try complete(byID(first), occurrence: "2030-01-03")
+        #expect(retry.errors.first?.contains("2030-01-05") == true)
+        #expect(store.saved.count == 1 && !first.isCompleted)
+    }
+
+    @Test func occurrenceIsOptionalWithoutARuleOrByTitle() throws {
+        #expect(try complete(byID(second)).output == ["Completed 'Water garden'"])
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        #expect(try complete(lookup("0"), occurrence: "2030-01-02").errors.count == 1)
+        #expect(try complete(lookup("0")).output == ["Completed 'Water plants', the series moved to its next date"])
+    }
+
+    @Test func dryRunNamesTheAction() throws {
+        #expect(try complete(byID(first), dryRun: true).output == ["Would complete 'Water plants'"])
+        first.isCompleted = true
+        #expect(try complete(byID(first), complete: false, dryRun: true).output == ["Would uncomplete 'Water plants'"])
+    }
+
+    @Test func deletingARepeatingIDNeedsSeries() throws {
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        for dryRun in [true, false] {
+            let error = #expect(throws: RemsError.self) {
+                try reminders().delete(byID(first), dryRun: dryRun, force: true)
+            }
+            #expect(error?.localizedDescription.contains("--series") == true)
+        }
+        #expect(store.removed.isEmpty)
+        try reminders().delete(byID(first), series: true, force: true)
+        #expect(store.removed == [first])
+        try reminders().delete(lookup("0"), force: true)
+        first.isCompleted = true
+        try reminders().delete(byID(first), force: true)
+        #expect(store.removed.count == 3)
+    }
+
+    /// The --id form, the full ID and an ID prefix.
+    private func idForms(_ reminder: EKReminder) throws -> [ReminderTarget] {
+        [try byID(reminder), try lookup(reminder.matchID), try lookup(String(reminder.matchID.prefix(13)))]
+    }
+
+    @Test func everyIDFormIsGuarded() throws {
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        for target in try idForms(first) {
+            #expect(complete(target).errors.count == 1)
+            #expect(throws: RemsError.self) { try reminders().delete(target, force: true) }
+        }
+        #expect(store.saved.isEmpty && store.removed.isEmpty && !first.isCompleted)
+        #expect(try complete(lookup(first.matchID), occurrence: "2030-01-03").errors.isEmpty)
+    }
+
+    @Test func editCannotCompleteARepeatingID() throws {
+        ReminderChanges(dueDate: dateOnly, recurrence: Recurrence(.daily)).apply(to: first)
+        let change = ReminderChanges(completionDate: dateOnly.date)
+        for target in try idForms(first) {
+            for dryRun in [true, false] {
+                let error = #expect(throws: RemsError.self) {
+                    try reminders().edit(target, changes: change, dryRun: dryRun)
+                }
+                #expect(error?.localizedDescription.contains("complete --id \(first.matchID) --occurrence") == true)
+            }
+        }
+        #expect(store.saved.isEmpty && !first.isCompleted)
+
+        first.isCompleted = true
+        try reminders().edit(byID(first), changes: change)
+        #expect(first.completionDate == dateOnly.date)
+        try reminders().edit(byID(second), changes: change)
+        #expect(second.isCompleted && store.saved == [first, second])
+    }
+
+    @Test func reminderWithoutAListIsShown() throws {
+        let orphan = EKReminder(eventStore: store.eventStore)
+        orphan.title = "Orphan"
+        store.reminders = [orphan]
+        for format in [OutputFormat.plain, .table, .tsv] {
+            try reminders().showAllReminders(
+                dueOn: nil, includeOverdue: false, displayOptions: .all, outputFormat: format)
+            try reminders().showListItems(
+                withName: "Home", dueOn: nil, includeOverdue: false, displayOptions: .all, outputFormat: format,
+                sort: .none, sortOrder: .ascending)
+        }
+        #expect(makeTable(reminders: [(orphan, nil, nil)], includeList: true).contains("Orphan"))
+        let object = try json(orphan)
+        #expect(object["list"] is NSNull && object["title"] as? String == "Orphan")
+    }
+
+    @Test func emptyListsAreKeptWhenAReminderHasNoList() {
+        store.reminders = [EKReminder(eventStore: store.eventStore)]
+        #expect(throws: RemsError.self) { try reminders().purgeLists(force: true) }
+    }
+
+    @Test func missingAnswerTimesOut() throws {
+        #expect(throws: RemsError.timedOut) {
+            try waitForAnswer(timeout: .milliseconds(20)) { (_: @escaping (Int) -> Void) in }
+        }
+        #expect(try waitForAnswer { $0(1) } == 1)
     }
 
     @Test func clearRepeatKeepsDueDateAndAlarm() {

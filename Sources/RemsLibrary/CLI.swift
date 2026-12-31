@@ -319,6 +319,11 @@ private struct Complete: ParsableCommand {
 
     @Option(
         name: .long,
+        help: "The due day (YYYY-MM-DD) the reminder must have. Required for a repeating reminder picked by ID")
+    var occurrence: String?
+
+    @Option(
+        name: .long,
         help: "The completion date to set on the reminder")
     var completionDate: DateComponents?
 
@@ -333,10 +338,16 @@ private struct Complete: ParsableCommand {
 
     func validate() throws {
         _ = try self.target()
+        if let occurrence = self.occurrence,
+           LocalDue(DateComponents(argument: occurrence))?.day != occurrence {
+            throw ValidationError("--occurrence must be a date as YYYY-MM-DD")
+        }
     }
 
     func run() throws {
-        try reminders.setComplete(true, target: self.target(), completionDate: self.completionDate?.date, dryRun: self.dryRun)
+        try reminders.setComplete(
+            true, target: self.target(), occurrence: self.occurrence,
+            completionDate: self.completionDate?.date, dryRun: self.dryRun)
     }
 }
 
@@ -405,6 +416,9 @@ private struct Delete: ParsableCommand {
         help: "Preview the action without making changes")
     var dryRun = false
 
+    @Flag(help: "Delete a whole repeating series. Required for an open repeating reminder picked by ID")
+    var series = false
+
     @Flag(
         name: .shortAndLong,
         help: "Skip confirmation prompt")
@@ -433,7 +447,9 @@ private struct Delete: ParsableCommand {
             displayOptions = .all
         }
 
-        try reminders.delete(self.target(), displayOptions: displayOptions, dryRun: self.dryRun, force: self.force)
+        try reminders.delete(
+            self.target(), displayOptions: displayOptions, series: self.series,
+            dryRun: self.dryRun, force: self.force)
     }
 }
 

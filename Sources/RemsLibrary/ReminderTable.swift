@@ -101,7 +101,7 @@ func makeTable(
             case .id:
                 return shortExternalID(for: reminder)
             case .list:
-                return entry.listName ?? reminder.calendar.title
+                return entry.listName ?? reminder.calendar?.title ?? "-"
             case .status:
                 return tableStatusString(for: reminder)
             case .created:

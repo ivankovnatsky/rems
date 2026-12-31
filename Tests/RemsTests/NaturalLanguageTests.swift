@@ -147,6 +147,15 @@ struct NaturalLanguageTests {
         #expect(DateComponents(argument: text) == nil)
     }
 
+    @Test(arguments: ["2030-01-02 09:05", "2030-01-02", "Jan 2 2030", "Jan 2 2030 09:05"])
+    func componentsAreGregorianWhateverTheUserCalendar(_ text: String) throws {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = .current
+        let due = try #require(components(from: text, current: buddhist))
+        #expect(due.calendar?.identifier == .gregorian)
+        #expect(due.year == 2030 && due.month == 1 && due.day == 2)
+    }
+
     @Test func ignoreRandomString() {
         #expect(DateComponents(argument: "blah tomorrow 9pm") == nil)
     }
