@@ -26,11 +26,23 @@ for personal use, later incorporating ideas from [openclaw/remindctl](https://gi
 
 ## Installation
 
-### Build from source
+Runs on macOS 12 or later.
 
 ```console
-swift build --configuration release
-cp .build/release/rems /usr/local/bin/
+brew install ivankovnatsky/tap/rems
+```
+
+On first use macOS asks for access to Reminders. Run `rems auth request` to get the prompt right away.
+
+### Build from source
+
+Needs Swift 6.0 or later (6.1 for `make test`), from Xcode or the Command Line Tools.
+Installs to `~/.local/bin`, which must be on your `PATH`:
+
+```console
+make build-release
+mkdir -p ~/.local/bin
+cp .build/release/rems ~/.local/bin/
 ```
 
 ## Usage
