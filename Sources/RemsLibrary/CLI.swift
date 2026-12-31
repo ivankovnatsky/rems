@@ -6,6 +6,12 @@ private let reminders = Reminders()
 
 protocol SkipsAccessRequest {}
 
+private func requireText(_ text: String, _ name: String) throws {
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw ValidationError("The \(name) cannot be empty")
+    }
+}
+
 private struct Lists: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Manage reminder lists",
@@ -26,8 +32,8 @@ private struct Lists: ParsableCommand {
             help: "Output format: plain, table, json, tsv, or quiet")
         var format: OutputFormat = .plain
 
-        func run() {
-            reminders.showLists(outputFormat: format)
+        func run() throws {
+            try reminders.showLists(outputFormat: format)
         }
     }
 
@@ -44,8 +50,12 @@ private struct Lists: ParsableCommand {
             help: "The name of the source of the list, if all your lists use the same source it will default to that")
         var source: String?
 
-        func run() {
-            reminders.newList(with: self.listName, source: self.source)
+        func validate() throws {
+            try requireText(self.listName, "list name")
+        }
+
+        func run() throws {
+            try reminders.newList(with: self.listName, source: self.source)
         }
     }
 
@@ -67,8 +77,8 @@ private struct Lists: ParsableCommand {
             help: "Delete the list even if it has items")
         var deleteItems = false
 
-        func run() {
-            reminders.deleteList(withName: self.listName, force: self.force, deleteItems: self.deleteItems)
+        func run() throws {
+            try reminders.deleteList(withName: self.listName, force: self.force, deleteItems: self.deleteItems)
         }
     }
 
@@ -86,8 +96,8 @@ private struct Lists: ParsableCommand {
             help: "Preview the action without making changes")
         var dryRun = false
 
-        func run() {
-            reminders.purgeLists(force: force, dryRun: dryRun)
+        func run() throws {
+            try reminders.purgeLists(force: force, dryRun: dryRun)
         }
     }
 
@@ -104,8 +114,12 @@ private struct Lists: ParsableCommand {
             help: "The new name for the list")
         var newName: String
 
-        func run() {
-            reminders.renameList(oldName: self.listName, newName: self.newName)
+        func validate() throws {
+            try requireText(self.newName, "new list name")
+        }
+
+        func run() throws {
+            try reminders.renameList(oldName: self.listName, newName: self.newName)
         }
     }
 }
@@ -168,7 +182,7 @@ private struct Show: ParsableCommand {
         }
     }
 
-    func run() {
+    func run() throws {
         let resolvedSortOrder = self.sortOrder ?? sort.defaultOrder
 
         if let listName = self.listName {
@@ -179,7 +193,7 @@ private struct Show: ParsableCommand {
                 displayOptions = .all
             }
 
-            reminders.showListItems(
+            try reminders.showListItems(
                 withName: listName, dueOn: self.dueDate, includeOverdue: self.includeOverdue,
                 displayOptions: displayOptions, outputFormat: format,
                 sort: sort, sortOrder: resolvedSortOrder)
@@ -193,7 +207,7 @@ private struct Show: ParsableCommand {
                 displayOptions = .all
             }
 
-            reminders.showAllReminders(
+            try reminders.showAllReminders(
                 dueOn: self.dueDate, includeOverdue: self.includeOverdue,
                 displayOptions: displayOptions, outputFormat: format,
                 filter: self.filter,
@@ -209,12 +223,15 @@ private struct Add: ParsableCommand {
     @Argument(
         help: "The list to add to, see 'lists' for names",
         completion: .custom(listNameCompletion))
-    var listName: String
+    var listName: String?
 
     @Argument(
         parsing: .remaining,
         help: "The reminder contents")
-    var reminder: [String]
+    var reminder: [String] = []
+
+    @Flag(help: "Add to the default list, all arguments are then the reminder contents")
+    var defaultList = false
 
     @Option(
         name: .shortAndLong,
@@ -238,17 +255,42 @@ private struct Add: ParsableCommand {
 
     @Option(
         name: [.customLong("repeat"), .customShort("r")],
-        help: "The recurrence interval, one of: \(Recurrence.commaSeparatedCases)")
+        help: Recurrence.argumentHelp)
     var recurrence: Recurrence?
 
     @Flag(name: .shortAndLong, help: "Create the list if it doesn't exist")
     var create = false
 
-    func run() {
-        reminders.addReminder(
-            string: self.reminder.joined(separator: " "),
+    private var title: String {
+        let words = self.defaultList ? [self.listName].compactMap { $0 } + self.reminder : self.reminder
+        return words.joined(separator: " ")
+    }
+
+    func validate() throws {
+        if self.defaultList {
+            if self.listName == nil {
+                throw ValidationError("Specify the reminder contents")
+            }
+            if self.create {
+                throw ValidationError("Cannot specify both --default-list and --create")
+            }
+        } else if self.listName == nil || self.reminder.isEmpty {
+            throw ValidationError("Specify a list name and the reminder contents, or use --default-list")
+        }
+        try requireText(self.title, "reminder title")
+        if self.create, let listName = self.listName {
+            try requireText(listName, "list name")
+        }
+        if self.recurrence != nil && self.dueDate == nil {
+            throw ValidationError("--repeat needs --due-date")
+        }
+    }
+
+    func run() throws {
+        try reminders.addReminder(
+            string: self.title,
             notes: self.notes,
-            toListNamed: self.listName,
+            toListNamed: self.defaultList ? nil : self.listName,
             dueDateComponents: self.dueDate,
             priority: priority,
             recurrence: recurrence,
@@ -264,11 +306,16 @@ private struct Complete: ParsableCommand {
     @Argument(
         help: "The list to complete a reminder on, see 'lists' for names",
         completion: .custom(listNameCompletion))
-    var listName: String
+    var listName: String?
 
     @Argument(
         help: "The index(es), id(s), or title(s) of the reminders, see 'show' for indexes")
-    var indexes: [String]
+    var indexes: [String] = []
+
+    @Option(
+        name: .customLong("id"),
+        help: "The exact external ID of a reminder, instead of a list name and indexes. Can be repeated")
+    var ids: [String] = []
 
     @Option(
         name: .long,
@@ -280,8 +327,16 @@ private struct Complete: ParsableCommand {
         help: "Preview the action without making changes")
     var dryRun = false
 
-    func run() {
-        reminders.setComplete(true, itemsAtIndexes: self.indexes, onListNamed: self.listName, completionDate: self.completionDate?.date, dryRun: self.dryRun)
+    private func target() throws -> ReminderTarget {
+        try ReminderTarget(ids: self.ids, listName: self.listName, indexes: self.indexes)
+    }
+
+    func validate() throws {
+        _ = try self.target()
+    }
+
+    func run() throws {
+        try reminders.setComplete(true, target: self.target(), completionDate: self.completionDate?.date, dryRun: self.dryRun)
     }
 }
 
@@ -292,19 +347,32 @@ private struct Uncomplete: ParsableCommand {
     @Argument(
         help: "The list to uncomplete a reminder on, see 'lists' for names",
         completion: .custom(listNameCompletion))
-    var listName: String
+    var listName: String?
 
     @Argument(
         help: "The index(es), id(s), or title(s) of the reminders, see 'show' for indexes")
-    var indexes: [String]
+    var indexes: [String] = []
+
+    @Option(
+        name: .customLong("id"),
+        help: "The exact external ID of a reminder, instead of a list name and indexes. Can be repeated")
+    var ids: [String] = []
 
     @Flag(
         name: [.customShort("n"), .customLong("dry-run")],
         help: "Preview the action without making changes")
     var dryRun = false
 
-    func run() {
-        reminders.setComplete(false, itemsAtIndexes: self.indexes, onListNamed: self.listName, dryRun: self.dryRun)
+    private func target() throws -> ReminderTarget {
+        try ReminderTarget(ids: self.ids, listName: self.listName, indexes: self.indexes)
+    }
+
+    func validate() throws {
+        _ = try self.target()
+    }
+
+    func run() throws {
+        try reminders.setComplete(false, target: self.target(), dryRun: self.dryRun)
     }
 }
 
@@ -315,11 +383,16 @@ private struct Delete: ParsableCommand {
     @Argument(
         help: "The list to delete a reminder on, see 'lists' for names",
         completion: .custom(listNameCompletion))
-    var listName: String
+    var listName: String?
 
     @Argument(
         help: "The index, id, or title of the reminder, see 'show' for indexes")
-    var index: String
+    var index: String?
+
+    @Option(
+        name: .customLong("id"),
+        help: "The exact external ID of the reminder, instead of a list name and index")
+    var ids: [String] = []
 
     @Flag(help: "Show completed items only")
     var onlyCompleted = false
@@ -337,14 +410,22 @@ private struct Delete: ParsableCommand {
         help: "Skip confirmation prompt")
     var force = false
 
+    private func target() throws -> ReminderTarget {
+        try .one(ids: self.ids, listName: self.listName, index: self.index)
+    }
+
     func validate() throws {
+        if !self.ids.isEmpty && (self.onlyCompleted || self.includeCompleted) {
+            throw ValidationError("--id already covers completed reminders")
+        }
+        _ = try self.target()
         if self.onlyCompleted && self.includeCompleted {
             throw ValidationError(
                 "Cannot specify both --show-completed and --only-completed")
         }
     }
 
-    func run() {
+    func run() throws {
         var displayOptions = DisplayOptions.incomplete
         if self.onlyCompleted {
             displayOptions = .complete
@@ -352,12 +433,13 @@ private struct Delete: ParsableCommand {
             displayOptions = .all
         }
 
-        reminders.delete(itemAtIndex: self.index, onListNamed: self.listName, displayOptions: displayOptions, dryRun: self.dryRun, force: self.force)
+        try reminders.delete(self.target(), displayOptions: displayOptions, dryRun: self.dryRun, force: self.force)
     }
 }
 
 func listNameCompletion(_ arguments: [String]) -> [String] {
-    return reminders.getListNames().map { $0.replacingOccurrences(of: ":", with: "\\:") }
+    guard let names = try? reminders.getListNames() else { return [] }
+    return names.map { $0.replacingOccurrences(of: ":", with: "\\:") }
 }
 
 private struct Edit: ParsableCommand {
@@ -367,11 +449,16 @@ private struct Edit: ParsableCommand {
     @Argument(
         help: "The list to edit a reminder on, see 'lists' for names",
         completion: .custom(listNameCompletion))
-    var listName: String
+    var listName: String?
 
     @Argument(
         help: "The index, id, or title of the reminder, see 'show' for indexes")
-    var index: String
+    var index: String?
+
+    @Option(
+        name: .customLong("id"),
+        help: "The exact external ID of the reminder, instead of a list name and index")
+    var ids: [String] = []
 
     @Option(
         name: .long,
@@ -390,7 +477,7 @@ private struct Edit: ParsableCommand {
 
     @Option(
         name: [.customLong("repeat"), .customShort("r")],
-        help: "The recurrence interval, one of: \(Recurrence.commaSeparatedCases)")
+        help: Recurrence.argumentHelp)
     var recurrence: Recurrence?
 
     @Option(
@@ -400,6 +487,9 @@ private struct Edit: ParsableCommand {
 
     @Flag(help: "Clear the due date on the reminder")
     var clearDueDate = false
+
+    @Flag(help: "Stop the reminder repeating, keeping its due date")
+    var clearRepeat = false
 
     @Flag(help: "Show completed items only")
     var onlyCompleted = false
@@ -417,12 +507,38 @@ private struct Edit: ParsableCommand {
         help: "The new reminder contents")
     var reminder: [String] = []
 
+    private func target() throws -> ReminderTarget {
+        let byID = !self.ids.isEmpty
+        return try .one(ids: self.ids, listName: byID ? nil : self.listName, index: byID ? nil : self.index)
+    }
+
+    /// With --id there is no list name or index, so every positional argument is the new text.
+    private var newText: String? {
+        let words = self.ids.isEmpty
+            ? self.reminder
+            : [self.listName, self.index].compactMap { $0 } + self.reminder
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
     func validate() throws {
-        if self.reminder.isEmpty && self.notes == nil && self.dueDate == nil && self.priority == nil && self.recurrence == nil && self.completionDate == nil && !self.clearDueDate {
-            throw ValidationError("Must specify either new reminder content, notes, due date, clear due date, priority, repeat, or completion date")
+        if !self.ids.isEmpty && (self.onlyCompleted || self.includeCompleted) {
+            throw ValidationError("--id already covers completed reminders")
+        }
+        _ = try self.target()
+        if self.newText == nil && self.notes == nil && self.dueDate == nil && self.priority == nil && self.recurrence == nil && self.completionDate == nil && !self.clearDueDate && !self.clearRepeat {
+            throw ValidationError("Must specify either new reminder content, notes, due date, clear due date, priority, repeat, clear repeat, or completion date")
+        }
+        if let newText = self.newText {
+            try requireText(newText, "new title")
         }
         if self.dueDate != nil && self.clearDueDate {
             throw ValidationError("Cannot specify both --due-date and --clear-due-date")
+        }
+        if self.recurrence != nil && self.clearDueDate {
+            throw ValidationError("Cannot specify both --repeat and --clear-due-date")
+        }
+        if self.recurrence != nil && self.clearRepeat {
+            throw ValidationError("Cannot specify both --repeat and --clear-repeat")
         }
         if self.onlyCompleted && self.includeCompleted {
             throw ValidationError(
@@ -430,7 +546,7 @@ private struct Edit: ParsableCommand {
         }
     }
 
-    func run() {
+    func run() throws {
         var displayOptions = DisplayOptions.incomplete
         if self.onlyCompleted {
             displayOptions = .complete
@@ -438,17 +554,17 @@ private struct Edit: ParsableCommand {
             displayOptions = .all
         }
 
-        let newText = self.reminder.joined(separator: " ")
-        reminders.edit(
-            itemAtIndex: self.index,
-            onListNamed: self.listName,
-            newText: newText.isEmpty ? nil : newText,
-            newNotes: self.notes,
-            newDueDate: self.dueDate,
-            clearDueDate: self.clearDueDate,
-            newPriority: self.priority,
-            newRecurrence: self.recurrence,
-            newCompletionDate: self.completionDate?.date,
+        try reminders.edit(
+            self.target(),
+            changes: ReminderChanges(
+                title: self.newText,
+                notes: self.notes,
+                dueDate: self.dueDate,
+                clearDueDate: self.clearDueDate,
+                priority: self.priority,
+                recurrence: self.recurrence,
+                clearRecurrence: self.clearRepeat,
+                completionDate: self.completionDate?.date),
             displayOptions: displayOptions,
             dryRun: self.dryRun
         )
@@ -488,13 +604,16 @@ private struct Move: ParsableCommand {
     var dryRun = false
 
     func validate() throws {
+        if self.create {
+            try requireText(self.toListName, "destination list name")
+        }
         if self.onlyCompleted && self.includeCompleted {
             throw ValidationError(
                 "Cannot specify both --show-completed and --only-completed")
         }
     }
 
-    func run() {
+    func run() throws {
         var displayOptions = DisplayOptions.incomplete
         if self.onlyCompleted {
             displayOptions = .complete
@@ -502,7 +621,7 @@ private struct Move: ParsableCommand {
             displayOptions = .all
         }
 
-        reminders.move(
+        try reminders.move(
             itemAtIndex: self.index,
             fromListNamed: self.fromListName,
             toListNamed: self.toListName,
@@ -542,18 +661,23 @@ private struct Auth: ParsableCommand {
                 printAuthorizationStatus()
                 if !granted {
                     if let error = error {
-                        print("error: \(error.localizedDescription)")
+                        Console.printError("Error: \(error.localizedDescription)")
                     }
                     Darwin.exit(1)
                 }
             } else {
                 printAuthorizationStatus()
-                if current == .denied || current == .restricted {
+                if current == .denied || current == .restricted || isWriteOnly(current) {
                     Darwin.exit(1)
                 }
             }
         }
     }
+}
+
+private func isWriteOnly(_ status: EKAuthorizationStatus) -> Bool {
+    if #available(macOS 14.0, *) { return status == .writeOnly }
+    return false
 }
 
 private func printAuthorizationStatus() {

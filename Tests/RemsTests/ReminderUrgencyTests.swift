@@ -1,11 +1,11 @@
 import EventKit
 import Foundation
 @testable import RemsLibrary
-import XCTest
+import Testing
 
-final class ReminderUrgencyTests: XCTestCase {
-    func testOverdueHighPriorityBeatsFutureLowPriority() throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
+struct ReminderUrgencyTests {
+    @Test func overdueHighPriorityBeatsFutureLowPriority() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
 
         let overdue = ReminderUrgency(
             dueDate: now.addingTimeInterval(-86_400),
@@ -21,21 +21,21 @@ final class ReminderUrgencyTests: XCTestCase {
             now: now
         )
 
-        XCTAssertGreaterThan(overdue.score, future.score)
+        #expect(overdue.score > future.score)
     }
 
-    func testHigherPriorityRaisesUrgencyForUndatedReminder() throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
+    @Test func higherPriorityRaisesUrgencyForUndatedReminder() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
 
         let low = ReminderUrgency(priority: .low, creationDate: now, now: now)
         let high = ReminderUrgency(priority: .high, creationDate: now, now: now)
 
-        XCTAssertGreaterThan(high.score, low.score)
+        #expect(high.score > low.score)
     }
 
-    func testAllDayReminderStaysDueTodayUntilEndOfDay() throws {
+    @Test func allDayReminderStaysDueTodayUntilEndOfDay() throws {
         let calendar = Calendar.current
-        let startOfDay = try XCTUnwrap(
+        let startOfDay = try #require(
             calendar.date(from: DateComponents(year: 2026, month: 4, day: 14)))
         let midday = startOfDay.addingTimeInterval(12 * 3_600)
         let almostMidnight = startOfDay.addingTimeInterval(86_400 - 60)
@@ -52,16 +52,16 @@ final class ReminderUrgencyTests: XCTestCase {
         ).score
 
         // Still in the "due today" band for the whole day
-        XCTAssertGreaterThanOrEqual(middayScore, 9.0)
-        XCTAssertLessThan(middayScore, 11.0)
-        XCTAssertGreaterThanOrEqual(lateScore, 9.0)
-        XCTAssertLessThan(lateScore, 11.0)
+        #expect(middayScore >= 9.0)
+        #expect(middayScore < 11.0)
+        #expect(lateScore >= 9.0)
+        #expect(lateScore < 11.0)
         // Only after the day ends does it tip into overdue
-        XCTAssertGreaterThan(overdueScore, lateScore)
+        #expect(overdueScore > lateScore)
     }
 
-    func testCompletedReminderGetsHeavyPenalty() throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
+    @Test func completedReminderGetsHeavyPenalty() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-04-12T12:00:00Z"))
 
         let pending = ReminderUrgency(
             dueDate: now.addingTimeInterval(3_600),
@@ -79,6 +79,6 @@ final class ReminderUrgencyTests: XCTestCase {
             now: now
         )
 
-        XCTAssertLessThan(completed.score, pending.score)
+        #expect(completed.score < pending.score)
     }
 }

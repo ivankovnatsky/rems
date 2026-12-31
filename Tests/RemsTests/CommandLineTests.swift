@@ -1,0 +1,71 @@
+import ArgumentParser
+@testable import RemsLibrary
+import Testing
+
+/// These only parse. Running a parsed command would reach the real store.
+struct CommandLineTests {
+    @Test(arguments: [
+        ["edit", "--id", "A", "New", "title"],
+        ["edit", "--id", "A", "--notes", "Text"],
+        ["edit", "Home", "0", "--clear-repeat"],
+        ["edit", "Home", "0", "New", "title"],
+        ["delete", "--id", "A", "--force"],
+        ["delete", "Home", "0"],
+        ["complete", "--id", "A", "--id", "B"],
+        ["complete", "Home", "0", "1"],
+        ["uncomplete", "--id", "A"],
+        ["edit", "Home", "0", "--notes", ""],
+        ["move", "Home", "0", "Other", "--create"],
+        ["lists", "new", "Home"],
+        ["lists", "rename", "Home", "Flat"],
+        ["add", "Home", "Buy", "milk"],
+        ["add", "--default-list", "Milk", "--due-date", "2030-01-06", "--repeat", "every 2 weeks on sunday"],
+    ])
+    func accepts(_ arguments: [String]) throws {
+        _ = try CLI.parseAsRoot(arguments)
+    }
+
+    @Test(arguments: [
+        ["edit", "--id", "A"],
+        ["edit", "Home", "0"],
+        ["edit", "Home", "0", "--repeat", "daily", "--clear-repeat"],
+        ["edit", "Home", "0", "--repeat", "every month on sunday"],
+        ["edit", "Home", "0", "--repeat", "daily", "--clear-due-date"],
+        ["edit", "Home", "0", "--due-date", "2030-02-30"],
+        ["add", "Home", "Milk", "--repeat", "daily"],
+        ["delete"],
+        ["delete", "Home"],
+        ["delete", "--id", ""],
+        ["delete", "--id", "A", "--id", "B"],
+        ["delete", "--id", "A", "Home", "0"],
+        ["complete", "Home"],
+        ["complete", "--id", "A", "Home"],
+        ["add", "Home"],
+        ["add", "--default-list"],
+        ["add", "--default-list", "--create", "Milk"],
+        ["add", "Home", ""],
+        ["add", "Home", " ", "\n"],
+        ["add", "--default-list", " "],
+        ["add", "--create", "", "Milk"],
+        ["move", "Home", "0", " ", "--create"],
+        ["lists", "new", " "],
+        ["lists", "rename", "Home", ""],
+        ["edit", "Home", "0", ""],
+        ["edit", "Home", "0", " ", "--notes", "Text"],
+        ["edit", "--id", "A", "", "--notes", "Text"],
+    ])
+    func rejects(_ arguments: [String]) {
+        let error = #expect(throws: (any Error).self) { try CLI.parseAsRoot(arguments) }
+        if let error {
+            #expect(CLI.exitCode(for: error) == .validationFailure)
+        }
+    }
+
+    @Test(arguments: [
+        RemsError.accessDenied, .writeOnlyAccess, .fetchFailed, .noLists, .cancelled, .confirmationUnavailable,
+        .reminderNotFound("A"), .ambiguousIdentifier("A", matches: []), .operationFailed("x"),
+    ])
+    func operationErrorsExitNonZero(_ error: RemsError) {
+        #expect(CLI.exitCode(for: error) == .failure)
+    }
+}

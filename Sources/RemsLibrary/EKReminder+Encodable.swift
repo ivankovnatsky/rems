@@ -178,6 +178,9 @@ extension EKReminder: @retroactive Encodable {
         case priority
         case startDate
         case dueDate
+        case dueDay
+        case dueTime
+        case allDay
         case list
         case timeZone
         case recurrence
@@ -205,7 +208,7 @@ extension EKReminder: @retroactive Encodable {
         // See: https://developer.apple.com/forums/thread/128140
         // TODO: Remove this fallback when Apple fixes the EventKit url property.
         let resolvedURL: URL? = self.url
-            ?? ReminderURLLookup.cachedURLs[self.calendarItemExternalIdentifier]
+            ?? ReminderURLLookup.cachedURLs[self.matchID]
         try container.encodeIfPresent(resolvedURL, forKey: .url)
 
         // Location (plain string from EKCalendarItem)
@@ -229,6 +232,10 @@ extension EKReminder: @retroactive Encodable {
         if let dueDateComponents = self.dueDateComponents {
             try container.encodeIfPresent(format(dueDateComponents.date), forKey: .dueDate)
         }
+        let localDue = LocalDue(self.dueDateComponents)
+        try container.encode(localDue?.day, forKey: .dueDay)
+        try container.encode(localDue?.time, forKey: .dueTime)
+        try container.encode(localDue != nil && localDue?.time == nil, forKey: .allDay)
 
         if let lastModifiedDate = self.lastModifiedDate {
             try container.encode(format(lastModifiedDate), forKey: .lastModified)
@@ -261,47 +268,6 @@ extension EKReminder: @retroactive Encodable {
             let encodableAttendees = attendees.map { EncodableParticipant(from: $0) }
             try container.encode(encodableAttendees, forKey: .attendees)
         }
-    }
-
-    private func formatRecurrence(_ rule: EKRecurrenceRule) -> String {
-        let frequency: String
-        switch rule.frequency {
-        case .daily: frequency = "daily"
-        case .weekly: frequency = "weekly"
-        case .monthly: frequency = "monthly"
-        case .yearly: frequency = "yearly"
-        @unknown default: frequency = "unknown"
-        }
-
-        if let days = rule.daysOfTheWeek, !days.isEmpty {
-            let dayNames = days.map { day -> String in
-                switch day.dayOfTheWeek {
-                case .monday: return "Mon"
-                case .tuesday: return "Tue"
-                case .wednesday: return "Wed"
-                case .thursday: return "Thu"
-                case .friday: return "Fri"
-                case .saturday: return "Sat"
-                case .sunday: return "Sun"
-                @unknown default: return "?"
-                }
-            }
-            return "every \(dayNames.joined(separator: ", "))"
-        }
-
-        if rule.interval == 1 {
-            return frequency
-        }
-
-        let unit: String
-        switch rule.frequency {
-        case .daily: unit = "days"
-        case .weekly: unit = "weeks"
-        case .monthly: unit = "months"
-        case .yearly: unit = "years"
-        @unknown default: unit = "units"
-        }
-        return "every \(rule.interval) \(unit)"
     }
 
     private func format(_ date: Date?) -> String? {
