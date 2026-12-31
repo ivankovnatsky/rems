@@ -1,10 +1,10 @@
-// swift-tools-version:5.5
+// swift-tools-version:6.0
 import PackageDescription
 
 let package = Package(
     name: "rems",
     platforms: [
-        .macOS(.v10_15)
+        .macOS(.v12)
     ],
     products: [
         .executable(name: "rems", targets: ["rems"]),
@@ -29,5 +29,6 @@ let package = Package(
             name: "RemsTests",
             dependencies: ["RemsLibrary"]
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v5]
 )
