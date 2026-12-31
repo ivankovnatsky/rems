@@ -3,7 +3,7 @@
 A command-line tool for macOS Reminders.
 
 Started as improvements to [keith/reminders-cli](https://github.com/keith/reminders-cli)
-for personal use, later incorporating ideas from [steipete/remindctl](https://github.com/steipete/remindctl).
+for personal use, later incorporating ideas from [openclaw/remindctl](https://github.com/openclaw/remindctl).
 
 ## Features
 
@@ -135,7 +135,9 @@ from the JSON output, without a list name. It never falls back to a prefix or ti
 ```console
 rems edit --id "$id" --due-date 2030-01-31 --notes "Updated"
 rems complete --id "$id"
+rems complete --id "$repeating_id" --occurrence 2030-01-31
 rems delete --id "$id" --force
+rems delete --id "$repeating_id" --series --force
 ```
 
 - With `edit --id`, any other plain arguments become the new title.
@@ -149,14 +151,21 @@ rems delete --id "$id" --force
 - A list name matches exactly first, then ignoring case. More than one match is an error, so lists with the same name can't be picked by name: use `--id`, or rename one in Reminders.app.
 - A new due date moves the alert at the due time and keeps other alerts. Making it all-day drops alerts relative to the due time, and `--clear-due-date` drops all but location alerts and the repeat rule. Both warn on stderr, with `--dry-run` too.
 - `--repeat` needs a due date.
-- Untested: what `complete` does to a repeating reminder, whether it moves to the next date or is closed.
+- A new due date moves the start date too if both were the same or the start would be after it. An earlier start stays.
+- Completing a repeating reminder keeps its ID open on the next date. The finished occurrence becomes a new completed reminder with its own ID and no repeat rule. This is what EventKit does; ticking in the Reminders app or on a phone is not tested.
+- `complete` needs `--occurrence` with the current due day (`dueDay`) for a repeating reminder picked by ID or ID prefix. A different day is an error, so a retry can't complete the next occurrence.
+- `--occurrence` compares only the day, so it can't tell apart two occurrences on the same day.
+- `delete` needs `--series` for an open repeating reminder picked by ID or ID prefix, because it deletes the whole series.
+- `edit --completion-date` refuses an open repeating reminder picked by ID or ID prefix, because it would complete it. Use `complete` with `--occurrence` and `--completion-date`.
+- If Reminders doesn't answer a read in 30 seconds, the command fails.
+- EventKit doesn't return reminder URLs, so JSON output takes them from Apple's private Reminders database, opened read-only.
 
 ## Credits
 
 This project merges features from two macOS Reminders CLI tools:
 
 - [keith/reminders-cli](https://github.com/keith/reminders-cli) — the original tool providing core Reminders integration, natural language dates, and the foundation this project builds on
-- [steipete/remindctl](https://github.com/steipete/remindctl) — batch operations, dry-run mode, multiple output formats, list rename, and permission management
+- [openclaw/remindctl](https://github.com/openclaw/remindctl) — batch operations, dry-run mode, multiple output formats, list rename, and permission management
 
 ## License
 
