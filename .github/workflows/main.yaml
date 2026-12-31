@@ -11,9 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: swift build -c release -Xswiftc -warnings-as-errors
+        run: make build-release
       - name: Test
-        run: swift test -Xswiftc -warnings-as-errors
+        run: make test
       - name: Codesign
         run: codesign --force --sign - .build/release/rems
       - name: Upload artifact
