@@ -17,11 +17,7 @@ let package = Package(
             name: "rems",
             dependencies: ["RemsLibrary"]
         ),
-        .systemLibrary(
-            name: "CSQLite3",
-            pkgConfig: "sqlite3",
-            providers: [.brew(["sqlite"])]
-        ),
+        .systemLibrary(name: "CSQLite3"),
         .target(
             name: "RemsLibrary",
             dependencies: [
