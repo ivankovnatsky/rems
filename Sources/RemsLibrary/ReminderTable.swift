@@ -14,12 +14,11 @@ func truncate(_ text: String, to width: Int) -> String {
     return String(text.prefix(width - 1)) + "…"
 }
 
-/// One line that fits `width`, cutting `text` and keeping `prefix` and `suffix`. Nil width: unchanged.
-func fitLine(prefix: String, text: String, suffix: String, width: Int?) -> String {
-    guard let width else { return prefix + text + suffix }
+/// One line that fits `width`, cutting `text` and keeping `prefix`. Nil width: unchanged.
+func fitLine(prefix: String, text: String, width: Int?) -> String {
+    guard let width else { return prefix + text }
     let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-    let room = max(10, width - prefix.count - suffix.count)
-    return prefix + truncate(flat, to: room) + suffix
+    return prefix + truncate(flat, to: max(10, width - prefix.count))
 }
 
 struct ReminderTableRow {
@@ -80,9 +79,9 @@ func tableCreatedString(for reminder: EKReminder) -> String {
     return relativeDateFormatter.localizedString(for: date, relativeTo: Date())
 }
 
-func tableTitleString(for reminder: EKReminder) -> String {
+func tableTitleString(for reminder: EKReminder, showNotes: Bool) -> String {
     let title = reminder.title ?? "<unknown>"
-    guard let notes = reminder.notes, !notes.isEmpty else {
+    guard showNotes, let notes = reminder.notes, !notes.isEmpty else {
         return title
     }
     let flattened = notes
@@ -95,6 +94,7 @@ func tableTitleString(for reminder: EKReminder) -> String {
 func makeTable(
     reminders: [(reminder: EKReminder, index: Int?, listName: String?)],
     includeList: Bool,
+    showNotes: Bool = false,
     now: Date = Date()
 ) -> String {
     let hasCompleted = reminders.contains { $0.reminder.isCompleted }
@@ -126,7 +126,7 @@ func makeTable(
             case .priority:
                 return tablePriorityString(for: reminder)
             case .title:
-                return tableTitleString(for: reminder)
+                return tableTitleString(for: reminder, showNotes: showNotes)
             }
         }
         return ReminderTableRow(values: values)

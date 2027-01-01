@@ -18,15 +18,14 @@ extension EKReminder {
     var isRepeating: Bool { self.recurrenceRules?.isEmpty == false }
 }
 
-private func format(_ reminder: EKReminder, at index: Int?, listName: String? = nil) -> String {
-    let dateString = formattedDueDate(from: reminder).map { " (\($0))" } ?? ""
-    let priorityString = Priority(reminder.mappedPriority).map { " (priority: \($0))" } ?? ""
-    let listString = listName.map { "\($0): " } ?? ""
-    let notesString = reminder.notes.map { " (\($0))" } ?? ""
-    let indexString = index.map { "\($0): " } ?? ""
-    return fitLine(
-        prefix: listString + indexString, text: (reminder.title ?? "<unknown>") + notesString,
-        suffix: dateString + priorityString, width: terminalWidth())
+func format(
+    _ reminder: EKReminder, at index: Int? = nil, showNotes: Bool = false, width: Int? = terminalWidth()
+) -> String {
+    let line = fitLine(
+        prefix: index.map { "\($0): " } ?? "", text: reminder.title ?? "<unknown>", width: width)
+    let notes = (showNotes ? reminder.notes ?? "" : "").split(whereSeparator: \.isNewline)
+        .filter { !$0.allSatisfy(\.isWhitespace) }.map { "    \($0)" }
+    return ([line] + notes).joined(separator: "\n")
 }
 
 private func formatTSV(_ reminder: EKReminder, at index: Int?, listName: String? = nil) -> String {
@@ -149,7 +148,7 @@ public final class Reminders {
     func showAllReminders(dueOn dueDate: DateComponents?, includeOverdue: Bool,
         displayOptions: DisplayOptions, outputFormat: OutputFormat,
         filter: ReminderFilter? = nil,
-        sort: Sort = .none, sortOrder: CustomSortOrder = .ascending
+        sort: Sort = .none, sortOrder: CustomSortOrder = .ascending, showNotes: Bool = false
     ) throws {
         let calendar = Calendar.current
         let now = Date()
@@ -206,12 +205,12 @@ public final class Reminders {
         case .table:
             let tableEntries: [(reminder: EKReminder, index: Int?, listName: String?)] =
                 matchingReminders.map { ($0.0, $0.1, $0.2) }
-            print(makeTable(reminders: tableEntries, includeList: true, now: now))
+            print(makeTable(reminders: tableEntries, includeList: true, showNotes: showNotes, now: now))
         case .quiet:
             print(matchingReminders.count)
         case .plain:
-            for (reminder, i, listName) in matchingReminders {
-                print(format(reminder, at: i, listName: listName))
+            for (reminder, _, _) in matchingReminders {
+                print(format(reminder, showNotes: showNotes))
             }
         }
     }
@@ -225,7 +224,7 @@ public final class Reminders {
 
     func showListItems(withName name: String, dueOn dueDate: DateComponents?, includeOverdue: Bool,
         displayOptions: DisplayOptions, outputFormat: OutputFormat,
-        sort: Sort, sortOrder: CustomSortOrder) throws
+        sort: Sort, sortOrder: CustomSortOrder, showNotes: Bool = false) throws
     {
         let calendar = Calendar.current
         let now = Date()
@@ -276,12 +275,12 @@ public final class Reminders {
         case .table:
             let tableEntries: [(reminder: EKReminder, index: Int?, listName: String?)] =
                 matchingReminders.map { ($0.0, $0.1, nil) }
-            print(makeTable(reminders: tableEntries, includeList: false, now: now))
+            print(makeTable(reminders: tableEntries, includeList: false, showNotes: showNotes, now: now))
         case .quiet:
             print(matchingReminders.count)
         case .plain:
             for (reminder, i) in matchingReminders {
-                print(format(reminder, at: i))
+                print(format(reminder, at: i, showNotes: showNotes))
             }
         }
     }

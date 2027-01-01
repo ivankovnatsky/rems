@@ -17,16 +17,14 @@ struct CommandLineTests {
     }
 
     @Test func linesFitTheTerminal() {
-        func fit(_ text: String, _ width: Int?) -> String {
-            fitLine(prefix: "Home: ", text: text, suffix: " (in 1 day)", width: width)
-        }
-        #expect(fit("Milk", 40) == "Home: Milk (in 1 day)")
-        #expect(fit("Buy a lot of milk (note)", 30) == "Home: Buy a lot of… (in 1 day)")
-        #expect(fit("Milk (a\nb)", 40) == "Home: Milk (a b) (in 1 day)")
-        #expect(fit("Milk (a\nb)", nil) == "Home: Milk (a\nb) (in 1 day)")
+        func fit(_ text: String, _ width: Int?) -> String { fitLine(prefix: "0: ", text: text, width: width) }
+        #expect(fit("Buy a lot of milk", 20) == "0: Buy a lot of milk")
+        #expect(fit("Buy a lot of milk", 19) == "0: Buy a lot of mi…")
+        #expect(fit("Milk\neggs", 40) == "0: Milk eggs")
+        #expect(fit("Milk\neggs", nil) == "0: Milk\neggs")
     }
 
-    @Test(arguments: [[], ["--format", "json"]])
+    @Test(arguments: [[], ["--format", "json"], ["--notes"]])
     func showIsTheDefault(_ arguments: [String]) throws {
         let show = try #require(try CLI.parseAsRoot(arguments) as? Show)
         #expect(show.sort == .dueDate)

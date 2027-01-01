@@ -552,6 +552,20 @@ struct RemindersTests {
         #expect(sorted.map(\.1) == [3, 1, 0, 2])
     }
 
+    @Test func plainShowsTitlesAndNotesOnlyWhenAsked() {
+        let reminder = EKReminder(eventStore: store.eventStore)
+        reminder.title = "Milk"
+        reminder.dueDateComponents = DateComponents(year: 2030, month: 1, day: 2)
+        reminder.priority = 1
+        reminder.notes = "From the shop\n\n  \nhttps://example.com"
+        #expect(format(reminder, width: nil) == "Milk")
+        #expect(format(reminder, at: 0, width: nil) == "0: Milk")
+        #expect(format(reminder, showNotes: true, width: 12)
+            == "Milk\n    From the shop\n    https://example.com")
+        #expect(!makeTable(reminders: [(reminder, nil, nil)], includeList: true).contains("shop"))
+        #expect(makeTable(reminders: [(reminder, nil, nil)], includeList: true, showNotes: true).contains("Milk ["))
+    }
+
     @Test func reminderWithoutAListIsShown() throws {
         let orphan = EKReminder(eventStore: store.eventStore)
         orphan.title = "Orphan"

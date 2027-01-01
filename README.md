@@ -57,8 +57,12 @@ rems show MyList
 # Show a Taskwarrior-like table sorted by urgency
 rems show MyList --format table --sort urgency
 
-# Show all reminders across lists, same as `rems show`. In a terminal each one is cut to fit one line
+# Show all reminders across lists, same as `rems show`: titles only, soonest due first, undated last.
+# Lists, due dates and priorities are in the table, JSON and TSV formats
 rems
+
+# Show notes too, under each reminder
+rems --notes
 
 # Show all reminders in a cross-list table
 rems show --format table --sort urgency

@@ -167,6 +167,9 @@ struct Show: ParsableCommand {
         help: "Output format: plain, table, json, tsv, or quiet")
     var format: OutputFormat = .plain
 
+    @Flag(help: "Show notes in plain and table output. JSON always has them")
+    var notes = false
+
     func validate() throws {
         if self.onlyCompleted && self.includeCompleted {
             throw ValidationError(
@@ -196,7 +199,7 @@ struct Show: ParsableCommand {
             try reminders.showListItems(
                 withName: listName, dueOn: self.dueDate, includeOverdue: self.includeOverdue,
                 displayOptions: displayOptions, outputFormat: format,
-                sort: sort, sortOrder: resolvedSortOrder)
+                sort: sort, sortOrder: resolvedSortOrder, showNotes: notes)
         } else {
             var displayOptions = DisplayOptions.incomplete
             if self.filter != nil {
@@ -211,7 +214,7 @@ struct Show: ParsableCommand {
                 dueOn: self.dueDate, includeOverdue: self.includeOverdue,
                 displayOptions: displayOptions, outputFormat: format,
                 filter: self.filter,
-                sort: sort, sortOrder: resolvedSortOrder)
+                sort: sort, sortOrder: resolvedSortOrder, showNotes: notes)
         }
     }
 }
