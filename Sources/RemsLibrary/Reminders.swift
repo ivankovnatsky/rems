@@ -189,7 +189,7 @@ public final class Reminders {
                 sort: sort,
                 order: sortOrder,
                 now: now
-            ).map { ($0.0, nil, $0.2) }
+            )
         }
 
         switch outputFormat {
@@ -259,7 +259,7 @@ public final class Reminders {
                 sort: sort,
                 order: sortOrder,
                 now: now
-            ).map { ($0.0, nil) }
+            )
         }
 
         switch outputFormat {
@@ -689,7 +689,7 @@ public final class Reminders {
         return calendars
     }
 
-    private func sortedReminderTuples<Element>(
+    func sortedReminderTuples<Element>(
         _ reminders: [Element],
         reminder: (Element) -> EKReminder,
         sort: Sort,

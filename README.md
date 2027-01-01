@@ -20,7 +20,7 @@ for personal use, later incorporating ideas from [openclaw/remindctl](https://gi
 - List management: create, delete, rename, clean empty lists
 - Default list protection (prevents accidental deletion)
 - Move reminders between lists
-- Sort by creation date, due date, or urgency
+- Sort by due date (default, undated last), creation date, or urgency
 - Priority levels (low, medium, high)
 - Permission management: status check and access request
 

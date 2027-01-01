@@ -538,6 +538,20 @@ struct RemindersTests {
         #expect(second.isCompleted && store.saved == [first, second])
     }
 
+    @Test func dueDateSortPutsUndatedLastAndKeepsIndexes() {
+        func reminder(day: Int?) -> EKReminder {
+            let reminder = EKReminder(eventStore: store.eventStore)
+            reminder.dueDateComponents = day.map {
+                DateComponents(calendar: .current, year: 2030, month: 1, day: $0)
+            }
+            return reminder
+        }
+        let items = [nil, 9, nil, 2].enumerated().map { (reminder(day: $0.element), $0.offset) }
+        let sorted = reminders().sortedReminderTuples(
+            items, reminder: { $0.0 }, sort: .dueDate, order: .ascending, now: Date())
+        #expect(sorted.map(\.1) == [3, 1, 0, 2])
+    }
+
     @Test func reminderWithoutAListIsShown() throws {
         let orphan = EKReminder(eventStore: store.eventStore)
         orphan.title = "Orphan"

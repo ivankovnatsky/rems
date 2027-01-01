@@ -28,8 +28,8 @@ struct CommandLineTests {
 
     @Test(arguments: [[], ["--format", "json"]])
     func showIsTheDefault(_ arguments: [String]) throws {
-        let command = try CLI.parseAsRoot(arguments)
-        #expect(type(of: command)._commandName == "show")
+        let show = try #require(try CLI.parseAsRoot(arguments) as? Show)
+        #expect(show.sort == .dueDate)
     }
 
     @Test(arguments: [

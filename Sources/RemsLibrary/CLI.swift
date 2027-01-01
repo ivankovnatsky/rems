@@ -124,7 +124,7 @@ private struct Lists: ParsableCommand {
     }
 }
 
-private struct Show: ParsableCommand {
+struct Show: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Print reminders, optionally filtered by list")
 
@@ -150,7 +150,7 @@ private struct Show: ParsableCommand {
     @Option(
         name: .shortAndLong,
         help: "Show the reminders in a specific order, one of: \(Sort.commaSeparatedCases)")
-    var sort: Sort = .none
+    var sort: Sort = .dueDate
 
     @Option(
         name: [.customShort("o"), .long],
