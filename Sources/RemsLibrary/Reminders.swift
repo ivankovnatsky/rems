@@ -24,7 +24,9 @@ private func format(_ reminder: EKReminder, at index: Int?, listName: String? = 
     let listString = listName.map { "\($0): " } ?? ""
     let notesString = reminder.notes.map { " (\($0))" } ?? ""
     let indexString = index.map { "\($0): " } ?? ""
-    return "\(listString)\(indexString)\(reminder.title ?? "<unknown>")\(notesString)\(dateString)\(priorityString)"
+    return fitLine(
+        prefix: listString + indexString, text: (reminder.title ?? "<unknown>") + notesString,
+        suffix: dateString + priorityString, width: terminalWidth())
 }
 
 private func formatTSV(_ reminder: EKReminder, at index: Int?, listName: String? = nil) -> String {

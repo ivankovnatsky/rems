@@ -10,6 +10,16 @@ struct CommandLineTests {
         #expect(CLI.fullMessage(for: error) == "0.1.0")
     }
 
+    @Test func linesFitTheTerminal() {
+        func fit(_ text: String, _ width: Int?) -> String {
+            fitLine(prefix: "Home: ", text: text, suffix: " (in 1 day)", width: width)
+        }
+        #expect(fit("Milk", 40) == "Home: Milk (in 1 day)")
+        #expect(fit("Buy a lot of milk (note)", 30) == "Home: Buy a lot of… (in 1 day)")
+        #expect(fit("Milk (a\nb)", 40) == "Home: Milk (a b) (in 1 day)")
+        #expect(fit("Milk (a\nb)", nil) == "Home: Milk (a\nb) (in 1 day)")
+    }
+
     @Test(arguments: [[], ["--format", "json"]])
     func showIsTheDefault(_ arguments: [String]) throws {
         let command = try CLI.parseAsRoot(arguments)

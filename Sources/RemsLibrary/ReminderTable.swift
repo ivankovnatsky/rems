@@ -1,12 +1,25 @@
 import EventKit
 import Foundation
 
-private func terminalWidth() -> Int? {
+func terminalWidth() -> Int? {
     var w = winsize()
     if ioctl(STDOUT_FILENO, TIOCGWINSZ, &w) == 0, w.ws_col > 0 {
         return Int(w.ws_col)
     }
     return nil
+}
+
+func truncate(_ text: String, to width: Int) -> String {
+    guard text.count > width, width > 1 else { return text }
+    return String(text.prefix(width - 1)) + "…"
+}
+
+/// One line that fits `width`, cutting `text` and keeping `prefix` and `suffix`. Nil width: unchanged.
+func fitLine(prefix: String, text: String, suffix: String, width: Int?) -> String {
+    guard let width else { return prefix + text + suffix }
+    let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let room = max(10, width - prefix.count - suffix.count)
+    return prefix + truncate(flat, to: room) + suffix
 }
 
 struct ReminderTableRow {
@@ -133,11 +146,6 @@ func makeTable(
         widths[titleIndex] = min(widths[titleIndex], maxTitleWidth)
     }
 
-    let truncate = { (s: String, maxLen: Int) -> String in
-        guard s.count > maxLen, maxLen > 1 else { return s }
-        return String(s.prefix(maxLen - 1)) + "…"
-    }
-
     let header = columns.enumerated().map { offset, column in
         column.rawValue.padding(toLength: widths[offset], withPad: " ", startingAt: 0)
     }.joined(separator: "  ")
@@ -146,7 +154,7 @@ func makeTable(
 
     let body = rows.map { row in
         row.values.enumerated().map { offset, value in
-            let val = offset == titleIndex ? truncate(value, widths[offset]) : value
+            let val = offset == titleIndex ? truncate(value, to: widths[offset]) : value
             if offset == columns.count - 1 {
                 return val
             }
