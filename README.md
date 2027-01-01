@@ -57,8 +57,8 @@ rems show MyList
 # Show a Taskwarrior-like table sorted by urgency
 rems show MyList --format table --sort urgency
 
-# Show all reminders across lists
-rems show
+# Show all reminders across lists, same as `rems show`
+rems
 
 # Show all reminders in a cross-list table
 rems show --format table --sort urgency

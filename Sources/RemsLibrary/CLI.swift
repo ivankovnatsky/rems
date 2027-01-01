@@ -733,7 +733,8 @@ public struct CLI: ParsableCommand {
             Lists.self,
             Move.self,
             Show.self,
-        ]
+        ],
+        defaultSubcommand: Show.self
     )
 
     public init() {}

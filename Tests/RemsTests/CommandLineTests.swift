@@ -10,6 +10,12 @@ struct CommandLineTests {
         #expect(CLI.fullMessage(for: error) == "0.1.0")
     }
 
+    @Test(arguments: [[], ["--format", "json"]])
+    func showIsTheDefault(_ arguments: [String]) throws {
+        let command = try CLI.parseAsRoot(arguments)
+        #expect(type(of: command)._commandName == "show")
+    }
+
     @Test(arguments: [
         ["edit", "--id", "A", "New", "title"],
         ["edit", "--id", "A", "--notes", "Text"],
