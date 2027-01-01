@@ -7,7 +7,7 @@ struct CommandLineTests {
     @Test func printsVersion() throws {
         let error = try #require(throws: (any Error).self) { try CLI.parseAsRoot(["--version"]) }
         #expect(CLI.exitCode(for: error) == .success)
-        #expect(CLI.fullMessage(for: error) == "0.1.0")
+        #expect(CLI.fullMessage(for: error) == "0.1.1")
     }
 
     @Test(arguments: [["--help"], ["help"], ["help", "show"], ["show", "--help"]])

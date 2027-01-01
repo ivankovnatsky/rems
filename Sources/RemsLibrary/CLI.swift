@@ -725,7 +725,7 @@ public struct CLI: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "rems",
         abstract: "Interact with macOS Reminders from the command line",
-        version: "0.1.0",
+        version: "0.1.1",
         subcommands: [
             Add.self,
             Auth.self,
