@@ -740,6 +740,6 @@ public struct CLI: ParsableCommand {
     public init() {}
 
     public static func commandSkipsAccess(_ command: ParsableCommand) -> Bool {
-        return command is SkipsAccessRequest
+        return command is SkipsAccessRequest || type(of: command).configuration.commandName == "help"
     }
 }

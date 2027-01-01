@@ -10,6 +10,12 @@ struct CommandLineTests {
         #expect(CLI.fullMessage(for: error) == "0.1.0")
     }
 
+    @Test(arguments: [["--help"], ["help"], ["help", "show"], ["show", "--help"]])
+    func helpNeedsNoAccess(_ arguments: [String]) throws {
+        #expect(CLI.commandSkipsAccess(try CLI.parseAsRoot(arguments)))
+        #expect(!CLI.commandSkipsAccess(try CLI.parseAsRoot(["show"])))
+    }
+
     @Test func linesFitTheTerminal() {
         func fit(_ text: String, _ width: Int?) -> String {
             fitLine(prefix: "Home: ", text: text, suffix: " (in 1 day)", width: width)
