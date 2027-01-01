@@ -172,6 +172,16 @@ rems delete --id "$repeating_id" --series --force
 - If Reminders doesn't answer a read in 30 seconds, the command fails.
 - EventKit doesn't return reminder URLs, so JSON output takes them from Apple's private Reminders database, opened read-only.
 
+## Repo setup
+
+Create repo:
+
+```console
+gh repo create ivankovnatsky/rems --public --disable-wiki \
+  --description "Command-line tool for macOS Reminders"
+git push -u origin main
+```
+
 ## Credits
 
 This project merges features from two macOS Reminders CLI tools:
